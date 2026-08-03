@@ -1,0 +1,25 @@
+# WASI is resolved from these committed snapshots, not from the registry.
+#
+# `@unstable(feature = …)` is a source-level WIT annotation with no
+# component-model representation, so encoding a package as an OCI artifact drops
+# it. Decoded back by `wkg fetch`, every gated function becomes unconditional —
+# and a component that imports one fails to instantiate, because wasmtime only
+# supplies it when the feature is explicitly enabled:
+#
+#   component imports instance `wasi:sockets/network@0.2.12`, but a matching
+#   implementation was not found in the linker: instance export
+#   `network-error-code` has the wrong type: function implementation is missing
+#
+# It bit the jco-built bundles first, since they import the whole world surface
+# where wit-bindgen strips what the guest never calls. The overrides below keep
+# the 11 gates that exist across these snapshots. hayward:tool/kv/otel still come
+# from ghcr.io/hayward-ai — they carry no gated items, so the round trip is lossless.
+
+[overrides]
+"wasi:cli" = { path = "wit/vendor/wasi-cli" }
+"wasi:clocks" = { path = "wit/vendor/wasi-clocks" }
+"wasi:filesystem" = { path = "wit/vendor/wasi-filesystem" }
+"wasi:http" = { path = "wit/vendor/wasi-http" }
+"wasi:io" = { path = "wit/vendor/wasi-io" }
+"wasi:random" = { path = "wit/vendor/wasi-random" }
+"wasi:sockets" = { path = "wit/vendor/wasi-sockets" }

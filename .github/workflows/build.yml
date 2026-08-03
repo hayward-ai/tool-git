@@ -33,7 +33,11 @@ permissions:
 env:
   # build.sh requires >=22 for wasi-sockets; the p2 cmake toolchain file it looks for
   # is at $WASI_SDK_PREFIX/share/cmake/wasi-sdk-p2.cmake.
-  WASI_SDK_VERSION: "25"
+  # >=33, not 25: libgit2's streams/socket.c references POLLPRI, which wasi-libc
+  # did not define until 33 added it for source compatibility (it is never
+  # reported in revents, since WASI has no out-of-band data). On 25 the build
+  # dies with `use of undeclared identifier 'POLLPRI'` partway through libgit2.
+  WASI_SDK_VERSION: "33"
   WIT_BINDGEN_VERSION: "0.59.0"
 
 jobs:
