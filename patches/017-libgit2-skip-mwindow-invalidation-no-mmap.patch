@@ -1,0 +1,38 @@
+--- a/src/libgit2/indexer.c	2026-07-16 04:15:48.898723339 +0100
++++ b/src/libgit2/indexer.c	2026-07-16 04:15:24.763101335 +0100
+@@ -934,9 +934,35 @@
+ 
+ 	/* Now that we have data in the pack, let's try to parse it */
+ 
++#ifndef NO_MMAP
+ 	/* As the file grows any windows we try to use will be out of date */
+ 	if ((error = git_mwindow_free_all(mwf)) < 0)
+ 		goto on_error;
++#else
++	/* hayward: this call was previously unconditional, firing once per
++	 * git_indexer_append invocation -- i.e. once per received network
++	 * packet, not once per object. Confirmed by profiling (see
++	 * patches/015/016 + patches/README.md) to be ~95% of a real clone's
++	 * total wall-clock time: under NO_MMAP (this build, since WASI has no
++	 * real mmap), every window is a `malloc()` + `pread()` snapshot
++	 * (src/util/posix.c's p_mmap fallback), not a live view into the file
++	 * -- so unlike a real mmap, it can never go stale as the file grows.
++	 * The pack file this indexes is append-only (existing bytes never
++	 * change), so a window opened earlier still holds exactly the bytes
++	 * that were really there; the only thing file growth adds is *more*
++	 * data past what any given open window covers, which
++	 * `git_mwindow_open`'s existing `contains(offset, extra)` check
++	 * already handles correctly by opening a fresh window only when an
++	 * open one doesn't cover the requested range. Skipping this call
++	 * doesn't leak memory either -- `new_window_locked`'s own
++	 * `git_mwindow__mapped_limit` LRU eviction (mwindow.c) already bounds
++	 * total mapped memory independently of this call. Real-mmap builds
++	 * keep the original unconditional call above, unchanged. `mwf` stays
++	 * referenced below (the `on_error:` cleanup path still calls
++	 * `git_mwindow_free_all` unconditionally -- that one only runs once,
++	 * on actual failure, not once per packet, so it was never the
++	 * problem and is left as-is). */
++#endif
+ 
+ 	while (stats->indexed_objects < idx->nr_objects) {
+ 		if ((error = read_stream_object(idx, stats)) != 0) {

@@ -1,0 +1,30 @@
+--- a/src/util/hash/collisiondetect.c	2026-07-16 02:13:53.735092550 +0100
++++ b/src/util/hash/collisiondetect.c	2026-07-16 02:13:02.185882007 +0100
+@@ -6,6 +6,12 @@
+  */
+ 
+ #include "collisiondetect.h"
++#include <time.h> /* hayward: clock_gettime for hayward_profile_hash_ns */
++
++/* hayward: cumulative wall-clock time spent in SHA1DCUpdate(), across every
++ * call for the life of this wasm instance -- read and reported by main.c's
++ * git-clone export. See patches/README.md. */
++extern unsigned long long hayward_profile_hash_ns;
+ 
+ int git_hash_sha1_global_init(void)
+ {
+@@ -31,8 +37,14 @@
+ 
+ int git_hash_sha1_update(git_hash_sha1_ctx *ctx, const void *data, size_t len)
+ {
++	struct timespec hayward_t0, hayward_t1;
+ 	GIT_ASSERT_ARG(ctx);
++	clock_gettime(CLOCK_MONOTONIC, &hayward_t0);
+ 	SHA1DCUpdate(&ctx->c, data, len);
++	clock_gettime(CLOCK_MONOTONIC, &hayward_t1);
++	hayward_profile_hash_ns +=
++		(unsigned long long)(hayward_t1.tv_sec - hayward_t0.tv_sec) * 1000000000ULL +
++		(unsigned long long)(hayward_t1.tv_nsec - hayward_t0.tv_nsec);
+ 	return 0;
+ }
+ 

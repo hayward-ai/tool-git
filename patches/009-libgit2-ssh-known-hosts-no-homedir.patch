@@ -1,0 +1,49 @@
+diff --git a/src/libgit2/transports/ssh_libssh2.c b/src/libgit2/transports/ssh_libssh2.c
+index f50774b..cb0e712 100644
+--- a/src/libgit2/transports/ssh_libssh2.c
++++ b/src/libgit2/transports/ssh_libssh2.c
+@@ -436,12 +436,25 @@ static int load_known_hosts(LIBSSH2_KNOWNHOSTS **hosts, LIBSSH2_SESSION *session
+ 	git_str path = GIT_STR_INIT, sshdir = GIT_STR_INIT;
+ 	LIBSSH2_KNOWNHOSTS *known_hosts = NULL;
+ 	int error;
++	bool have_path;
+
+ 	GIT_ASSERT_ARG(hosts);
+
+-	if ((error = git_sysdir_expand_homedir_file(&sshdir, SSH_DIR)) < 0 ||
+-	    (error = git_str_joinpath(&path, git_str_cstr(&sshdir), KNOWN_HOSTS_FILE)) < 0)
+-		goto out;
++	/*
++	 * No resolvable home directory (e.g. a sandboxed environment with no
++	 * per-user $HOME, such as a bare WASI host) is treated the same as the
++	 * file-not-found case below -- an empty known-hosts set, not a hard
++	 * failure. A caller-supplied certificate_check callback may do its own
++	 * verification independent of this file (see e.g. git-c's main.c),
++	 * so being unable to locate ~/.ssh/known_hosts here must not abort
++	 * the handshake before that callback ever runs.
++	 */
++	error = git_sysdir_expand_homedir_file(&sshdir, SSH_DIR);
++	if (error == 0)
++		error = git_str_joinpath(&path, git_str_cstr(&sshdir), KNOWN_HOSTS_FILE);
++	have_path = (error == 0);
++	if (!have_path)
++		git_error_clear();
+
+ 	if ((known_hosts = libssh2_knownhost_init(session)) == NULL) {
+ 		ssh_error(session, "error initializing known hosts");
+@@ -450,10 +463,12 @@ static int load_known_hosts(LIBSSH2_KNOWNHOSTS **hosts, LIBSSH2_SESSION *session
+ 	}
+
+ 	/*
+-	 * Try to read the file and consider not finding it as not trusting the
+-	 * host rather than an error.
++	 * Try to read the file and consider not finding it (or not having a
++	 * path for it at all) as not trusting the host rather than an error.
+ 	 */
+-	error = libssh2_knownhost_readfile(known_hosts, git_str_cstr(&path), LIBSSH2_KNOWNHOST_FILE_OPENSSH);
++	error = have_path
++		? libssh2_knownhost_readfile(known_hosts, git_str_cstr(&path), LIBSSH2_KNOWNHOST_FILE_OPENSSH)
++		: LIBSSH2_ERROR_FILE;
+ 	if (error == LIBSSH2_ERROR_FILE)
+ 		error = 0;
+ 	if (error < 0)

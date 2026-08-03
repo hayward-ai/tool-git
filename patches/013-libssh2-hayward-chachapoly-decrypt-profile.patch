@@ -1,0 +1,42 @@
+--- a/src/cipher-chachapoly.c	2026-07-16 02:53:01.237123751 +0100
++++ b/src/cipher-chachapoly.c	2026-07-16 02:52:34.282383397 +0100
+@@ -23,6 +23,16 @@
+ #include "libssh2_priv.h"
+ #include "misc.h"
+ #include "cipher-chachapoly.h"
++#include <time.h> /* hayward: clock_gettime for hayward_profile_decrypt_ns */
++
++/* hayward: same counter openssl.c's `_libssh2_cipher_crypt` accumulates into
++ * (patches/010) -- this is the *other* SSH cipher code path, used instead of
++ * that one whenever chacha20-poly1305@openssh.com is negotiated (a common
++ * OpenSSH-side default, including GitHub's), which doesn't go through the
++ * generic EVP-based function at all. Both feed the same "SSH-layer crypto
++ * cost" total since only one is ever active per session. See
++ * patches/README.md. */
++extern unsigned long long hayward_profile_decrypt_ns;
+ 
+ int
+ chachapoly_timingsafe_bcmp(const void *b1, const void *b2, size_t n);
+@@ -55,6 +65,8 @@
+     u_char expected_tag[POLY1305_TAGLEN], poly_key[POLY1305_KEYLEN];
+     int r = LIBSSH2_ERROR_INVAL;
+     unsigned char *ptr = NULL;
++    struct timespec hayward_t0;
++    clock_gettime(CLOCK_MONOTONIC, &hayward_t0);
+ 
+     /*
+      * Run ChaCha20 once to generate the Poly1305 key. The IV is the
+@@ -100,6 +112,13 @@
+     memset(expected_tag, 0, sizeof(expected_tag));
+     memset(seqbuf, 0, sizeof(seqbuf));
+     memset(poly_key, 0, sizeof(poly_key));
++    {
++        struct timespec hayward_t1;
++        clock_gettime(CLOCK_MONOTONIC, &hayward_t1);
++        hayward_profile_decrypt_ns +=
++            (unsigned long long)(hayward_t1.tv_sec - hayward_t0.tv_sec) * 1000000000ULL +
++            (unsigned long long)(hayward_t1.tv_nsec - hayward_t0.tv_nsec);
++    }
+     return r;
+ }
+ 

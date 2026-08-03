@@ -1,0 +1,69 @@
+diff --git a/src/libgit2/sysdir.c b/src/libgit2/sysdir.c
+index 7838a67..1861ea5 100644
+--- a/src/libgit2/sysdir.c
++++ b/src/libgit2/sysdir.c
+@@ -15,6 +15,8 @@
+ # include "fs_path.h"
+ # include "win32/path_w32.h"
+ # include "win32/utf-conv.h"
++#elif defined(__wasi__)
++# include <unistd.h>
+ #else
+ # include <unistd.h>
+ # include <pwd.h>
+@@ -283,7 +285,20 @@ static int git_sysdir_guess_system_dirs(git_str *out)
+ #endif
+ }
+ 
+-#ifndef GIT_WIN32
++#if !defined(GIT_WIN32) && defined(__wasi__)
++/* WASI has no passwd database at all -- there's no multi-user concept in
++ * this sandbox, and callers already treat this as an optional fallback
++ * after a $HOME/similar env var lookup fails (see call sites below), so
++ * failing here just means "no further fallback available", the same
++ * outcome as an empty passwd db would produce elsewhere. */
++static int get_passwd_home(git_str *out, uid_t uid)
++{
++	GIT_UNUSED(out);
++	GIT_UNUSED(uid);
++	git_error_set(GIT_ERROR_OS, "no passwd database available");
++	return -1;
++}
++#elif !defined(GIT_WIN32)
+ static int get_passwd_home(git_str *out, uid_t uid)
+ {
+ 	struct passwd pwd, *pwdptr;
+@@ -337,8 +352,16 @@ static int git_sysdir_guess_home_dirs(git_str *out)
+ 	uid_t uid, euid;
+ 	const char *sandbox_id;
+ 
++#if defined(__wasi__)
++	/* WASI has no user/setuid concept at all -- treat as never running
++	 * setuid (uid == euid), the same conclusion a single-user system
++	 * would reach, so the $HOME-trusting path below is taken instead of
++	 * the passwd-db fallback (already stubbed to fail; see get_passwd_home). */
++	uid = euid = 0;
++#else
+ 	uid = getuid();
+ 	euid = geteuid();
++#endif
+ 
+ 	/**
+ 	 * If APP_SANDBOX_CONTAINER_ID is set, we are running in a
+@@ -391,8 +414,16 @@ static int git_sysdir_guess_xdg_dirs(git_str *out)
+ 	int error;
+ 	uid_t uid, euid;
+ 
++#if defined(__wasi__)
++	/* WASI has no user/setuid concept at all -- treat as never running
++	 * setuid (uid == euid), the same conclusion a single-user system
++	 * would reach, so the $HOME-trusting path below is taken instead of
++	 * the passwd-db fallback (already stubbed to fail; see get_passwd_home). */
++	uid = euid = 0;
++#else
+ 	uid = getuid();
+ 	euid = geteuid();
++#endif
+ 
+ 	/*
+ 	 * In case we are running setuid, only look up passwd

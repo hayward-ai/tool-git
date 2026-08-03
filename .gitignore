@@ -1,0 +1,14 @@
+# Everything build.sh regenerates: it starts with `rm -rf $VENDOR_DIR gen dist`,
+# re-clones the four upstream libs into .vendor/ and re-runs wit-bindgen into
+# gen/, so none of it belongs in the tree (.vendor/ also carries the clones'
+# own .git dirs).
+/dist
+/gen
+/.vendor
+
+# Object files and static libs, in case a build ever lands outside those dirs.
+*.o
+*.a
+
+# Python test bytecode (tests/ drives hayward-mcp)
+__pycache__/

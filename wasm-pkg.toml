@@ -1,0 +1,13 @@
+# Resolves the `hayward` WIT namespace through
+# https://hayward-ai.github.io/.well-known/wasm-pkg/registry.json, which points
+# at ghcr.io/hayward-ai/. The packages are public, so no credential is needed.
+#
+# wit/deps/ and wkg.lock are committed, so an ordinary build needs neither wkg
+# nor the network. To move to a new interface version, run
+#
+#     wkg fetch --config wasm-pkg.toml
+#
+# and commit the diff. wkg.lock pins every package by sha256 digest and replaces
+# the old wit/.wit-version pin.
+[namespace_registries]
+hayward = "hayward-ai.github.io"

@@ -1,0 +1,87 @@
+package hayward:otel@0.1.0;
+
+interface types {
+  record key-value {
+    key: string,
+    value: string,
+  }
+
+  record instrumentation-scope {
+    name: string,
+    version: option<string>,
+    schema-url: option<string>,
+    attributes: list<key-value>,
+  }
+}
+
+interface tracing {
+  use wasi:clocks/wall-clock@0.2.12.{datetime};
+  use types.{key-value, instrumentation-scope};
+
+  type trace-id = string;
+
+  type span-id = string;
+
+  flags trace-flags {
+    sampled,
+  }
+
+  type trace-state = list<tuple<string, string>>;
+
+  record span-context {
+    trace-id: trace-id,
+    span-id: span-id,
+    trace-flags: trace-flags,
+    is-remote: bool,
+    trace-state: trace-state,
+  }
+
+  enum span-kind {
+    client,
+    server,
+    producer,
+    consumer,
+    internal,
+  }
+
+  record event {
+    name: string,
+    time: datetime,
+    attributes: list<key-value>,
+  }
+
+  record link {
+    span-context: span-context,
+    attributes: list<key-value>,
+  }
+
+  variant status {
+    unset,
+    ok,
+    error(string),
+  }
+
+  record span-data {
+    span-context: span-context,
+    parent-span-id: string,
+    span-kind: span-kind,
+    name: string,
+    start-time: datetime,
+    end-time: datetime,
+    attributes: list<key-value>,
+    events: list<event>,
+    links: list<link>,
+    status: status,
+    instrumentation-scope: instrumentation-scope,
+    dropped-attributes: u32,
+    dropped-events: u32,
+    dropped-links: u32,
+  }
+
+  on-start: func(context: span-context);
+
+  on-end: func(span: span-data);
+
+  current-span-context: func() -> span-context;
+}
+

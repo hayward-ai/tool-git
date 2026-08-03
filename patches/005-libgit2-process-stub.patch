@@ -1,0 +1,130 @@
+diff --git a/src/util/unix/process.c b/src/util/unix/process.c
+index 72308b1..c56a485 100644
+--- a/src/util/unix/process.c
++++ b/src/util/unix/process.c
+@@ -5,6 +5,16 @@
+  * a Linking Exception. For full terms see the included COPYING file.
+  */
+ 
++/* WASI has no process fork/exec at all -- there is no subprocess concept in
++ * this sandbox model, so the real implementation below (which needs
++ * sys/wait.h, signal.h, fork/execve) can't be ported, only stubbed out. The
++ * only in-tree caller reachable from this project's usage is
++ * transports/ssh_exec.c (the "shell out to the local `ssh` binary" SSH
++ * subtransport) -- unused here since USE_SSH=libssh2 is selected instead,
++ * so these stubs existing only to satisfy the linker, always failing, is
++ * safe: that code path is never exercised at runtime. */
++#if !defined(__wasi__)
++
+ #include <stdio.h>
+ #include <sys/wait.h>
+ #include <signal.h>
+@@ -704,3 +714,108 @@ void git_process_free(git_process *process)
+ 	git_strlist_free_with_null(process->env);
+ 	git__free(process);
+ }
++
++#else /* defined(__wasi__) */
++
++#include "git2_util.h"
++#include "process.h"
++
++int git_process_new(
++	git_process **out,
++	const char **args,
++	size_t args_len,
++	const char **env,
++	size_t env_len,
++	git_process_options *opts)
++{
++	GIT_UNUSED(out); GIT_UNUSED(args); GIT_UNUSED(args_len);
++	GIT_UNUSED(env); GIT_UNUSED(env_len); GIT_UNUSED(opts);
++	git_error_set(GIT_ERROR_INVALID, "subprocess execution is not supported in this environment");
++	return -1;
++}
++
++int git_process_new_from_cmdline(
++	git_process **out,
++	const char *cmdline,
++	const char **env,
++	size_t env_len,
++	git_process_options *opts)
++{
++	GIT_UNUSED(out); GIT_UNUSED(cmdline); GIT_UNUSED(env);
++	GIT_UNUSED(env_len); GIT_UNUSED(opts);
++	git_error_set(GIT_ERROR_INVALID, "subprocess execution is not supported in this environment");
++	return -1;
++}
++
++int git_process_start(git_process *process)
++{
++	GIT_UNUSED(process);
++	return -1;
++}
++
++int git_process_id(p_pid_t *out, git_process *process)
++{
++	GIT_UNUSED(out); GIT_UNUSED(process);
++	return -1;
++}
++
++ssize_t git_process_read(git_process *process, void *buf, size_t count)
++{
++	GIT_UNUSED(process); GIT_UNUSED(buf); GIT_UNUSED(count);
++	return -1;
++}
++
++ssize_t git_process_read_err(git_process *process, void *buf, size_t count)
++{
++	GIT_UNUSED(process); GIT_UNUSED(buf); GIT_UNUSED(count);
++	return -1;
++}
++
++ssize_t git_process_write(git_process *process, const void *buf, size_t count)
++{
++	GIT_UNUSED(process); GIT_UNUSED(buf); GIT_UNUSED(count);
++	return -1;
++}
++
++int git_process_wait(git_process_result *result, git_process *process)
++{
++	GIT_UNUSED(result); GIT_UNUSED(process);
++	return -1;
++}
++
++int git_process_close_in(git_process *process)
++{
++	GIT_UNUSED(process);
++	return -1;
++}
++
++int git_process_close_out(git_process *process)
++{
++	GIT_UNUSED(process);
++	return -1;
++}
++
++int git_process_close_err(git_process *process)
++{
++	GIT_UNUSED(process);
++	return -1;
++}
++
++int git_process_close(git_process *process)
++{
++	GIT_UNUSED(process);
++	return -1;
++}
++
++int git_process_result_msg(git_str *msg, git_process_result *result)
++{
++	GIT_UNUSED(result);
++	return git_str_puts(msg, "subprocess execution is not supported in this environment");
++}
++
++void git_process_free(git_process *process)
++{
++	GIT_UNUSED(process);
++}
++
++#endif /* !defined(__wasi__) */

@@ -1,0 +1,26 @@
+diff --git a/src/openssl.h b/src/openssl.h
+index e41c1df..a808dc9 100644
+--- a/src/openssl.h
++++ b/src/openssl.h
+@@ -91,6 +91,21 @@
+ #include <wolfssl/openssl/bn.h>
+ #include <wolfssl/openssl/pem.h>
+ #include <wolfssl/openssl/rand.h>
++/* For _libssh2_ed25519_sign's direct wc_ed25519_sign_msg/wc_ed25519_make_public
++ * call in openssl.c, bypassing wolfSSL's EVP_DigestSign (no ED25519 case at
++ * all in wolfcrypt/src/evp.c's dispatch switch -- confirmed by reading it). */
++#include <wolfssl/wolfcrypt/ed25519.h>
++
++/* wolfSSL 5.9.2's OpenSSL-compat EVP layer implements the raw-key
++ * *constructors* (EVP_PKEY_new_raw_private_key/new_raw_public_key,
++ * wolfcrypt/src/evp_pk.c) but not the matching *accessors* this file needs
++ * for Ed25519/X25519 below -- confirmed absent anywhere in the wolfSSL
++ * source tree, not gated behind a missing build flag. Implemented in
++ * wolfssl_ed25519_shim.c using wolfCrypt's own native export calls against
++ * the same (non-opaque) WOLFSSL_EVP_PKEY fields wolfSSL's own constructors
++ * populate, rather than modifying wolfSSL itself. */
++int EVP_PKEY_get_raw_private_key(const WOLFSSL_EVP_PKEY *pkey, unsigned char *priv, size_t *len);
++int EVP_PKEY_get_raw_public_key(const WOLFSSL_EVP_PKEY *pkey, unsigned char *pub, size_t *len);
+ 
+ #else /* !LIBSSH2_WOLFSSL */
+ 

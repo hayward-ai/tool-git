@@ -1,0 +1,117 @@
+diff --git a/src/openssl.c b/src/openssl.c
+index eba0503..61355d9 100644
+--- a/src/openssl.c
++++ b/src/openssl.c
+@@ -4376,11 +4376,63 @@ clean_exit:
+ 
+ #if LIBSSH2_ED25519
+ 
++#ifdef LIBSSH2_WOLFSSL
++/* wolfSSL 5.9.2's generic EVP_DigestSign(Final) dispatch (wolfcrypt/src/evp.c)
++ * only has RSA and EC cases -- no ED25519 case at all, so it always fails
++ * for this key type (confirmed by reading the switch statement directly:
++ * pure EdDSA doesn't fit the digest-then-sign shape that generic API is
++ * built around, since it signs the whole message directly rather than a
++ * digest). Bypasses that layer entirely and calls wolfCrypt's own
++ * wc_ed25519_sign_msg directly against the same ed25519_key wolfSSL's own
++ * EVP_PKEY_new_raw_private_key already populated (ctx->ed25519) -- same
++ * spirit as the EVP_PKEY_get_raw_*_key shim in wolfssl_ed25519_shim.c, one
++ * layer deeper (the signing operation itself, not just raw-key access). */
++static int
++_libssh2_ed25519_sign_wolfssl(libssh2_ed25519_ctx *ctx, LIBSSH2_SESSION *session,
++                              uint8_t **out_sig, size_t *out_sig_len,
++                              const uint8_t *message, size_t message_len)
++{
++    ed25519_key *edKey = (ed25519_key *)ctx->ed25519;
++    word32 sig_len = LIBSSH2_ED25519_SIG_LEN;
++    unsigned char *sig;
++
++    if(!edKey || !edKey->privKeySet)
++        return -1;
++
++    /* wc_ed25519_import_private_only (used by
++     * wolfSSL_EVP_PKEY_new_raw_private_key) only sets the private seed --
++     * the public-key component signing needs isn't derived until asked for. */
++    if(!edKey->pubKeySet) {
++        if(wc_ed25519_make_public(edKey, edKey->p, sizeof(edKey->p)) != 0)
++            return -1;
++        edKey->pubKeySet = 1;
++    }
++
++    sig = LIBSSH2_CALLOC(session, sig_len);
++    if(!sig)
++        return -1;
++
++    if(wc_ed25519_sign_msg(message, (word32)message_len, sig, &sig_len, edKey) != 0 ||
++       sig_len != LIBSSH2_ED25519_SIG_LEN) {
++        LIBSSH2_FREE(session, sig);
++        return -1;
++    }
++
++    *out_sig = sig;
++    *out_sig_len = sig_len;
++    return 0;
++}
++#endif /* LIBSSH2_WOLFSSL */
++
+ int
+ _libssh2_ed25519_sign(libssh2_ed25519_ctx *ctx, LIBSSH2_SESSION *session,
+                       uint8_t **out_sig, size_t *out_sig_len,
+                       const uint8_t *message, size_t message_len)
+ {
++#ifdef LIBSSH2_WOLFSSL
++    return _libssh2_ed25519_sign_wolfssl(ctx, session, out_sig, out_sig_len,
++                                         message, message_len);
++#else
+     int rc = -1;
+     EVP_MD_CTX *md_ctx = EVP_MD_CTX_new();
+     size_t sig_len = 0;
+@@ -4418,6 +4470,7 @@ clean_exit:
+         EVP_MD_CTX_free(md_ctx);
+ 
+     return (rc == 1) ? 0 : -1;
++#endif /* LIBSSH2_WOLFSSL */
+ }
+ 
+ int
+@@ -4500,6 +4553,32 @@ clean_exit:
+ }
+ 
+ 
++#ifdef LIBSSH2_WOLFSSL
++/* Mirrors _libssh2_ed25519_sign's wolfSSL bypass (see patches/README.md) --
++ * wolfSSL's generic EVP_DigestVerify(Final) dispatch has the same gap as
++ * EVP_DigestSign(Final): no ED25519 case, only RSA and EC, so it always
++ * fails for this key type. This is the *verify* direction (checking a
++ * server's host-key signature during KEX), the mirror image of the sign
++ * patch (checking a signature this tool produces for user auth) -- same
++ * underlying gap, opposite direction. Calls wolfCrypt's own
++ * wc_ed25519_verify_msg directly against the same ed25519_key wolfSSL's own
++ * key-parsing already populated (unlike the sign case, the public key here
++ * is always set -- it comes from parsing the server's host-key blob itself,
++ * not derived from a private key). */
++int
++_libssh2_ed25519_verify(libssh2_ed25519_ctx *ctx, const uint8_t *s,
++                        size_t s_len, const uint8_t *m, size_t m_len)
++{
++    ed25519_key *edKey = (ed25519_key *)ctx->ed25519;
++    int res = 0;
++
++    if(!edKey || !edKey->pubKeySet)
++        return -1;
++    if(wc_ed25519_verify_msg(s, (word32)s_len, m, (word32)m_len, &res, edKey) != 0)
++        return -1;
++    return res == 1 ? 0 : -1;
++}
++#else
+ int
+ _libssh2_ed25519_verify(libssh2_ed25519_ctx *ctx, const uint8_t *s,
+                         size_t s_len, const uint8_t *m, size_t m_len)
+@@ -4522,6 +4601,7 @@ clean_exit:
+ 
+     return (ret == 1) ? 0 : -1;
+ }
++#endif /* LIBSSH2_WOLFSSL */
+ 
+ #endif /* LIBSSH2_ED25519 */
+ 

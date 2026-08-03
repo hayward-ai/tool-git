@@ -1,0 +1,48 @@
+--- a/src/util/posix.c	2026-07-16 03:56:23.830766767 +0100
++++ b/src/util/posix.c	2026-07-16 03:55:42.175701219 +0100
+@@ -227,6 +227,20 @@
+ #ifdef NO_MMAP
+ 
+ #include "map.h"
++#include <time.h> /* hayward: clock_gettime for hayward_profile_mmap_ns */
++
++/* hayward: cumulative wall-clock time and call count for this NO_MMAP
++ * emulation path (malloc + real pread(), see p_mmap below) -- read and
++ * reported by main.c's git-clone export. Added to test a specific
++ * hypothesis: git_indexer_append (src/libgit2/indexer.c) calls
++ * git_mwindow_free_all on *every* invocation (once per received network
++ * packet, not once per object), invalidating every open window, so a large
++ * clone could mean thousands of malloc+pread cycles here even though each
++ * one moves little data -- exactly the kind of cost that's invisible to
++ * decrypt/inflate/hash timing (patches 010-013) since none of that is a
++ * WASI host-boundary crossing. See patches/README.md. */
++extern unsigned long long hayward_profile_mmap_ns;
++extern unsigned long long hayward_profile_mmap_calls;
+ 
+ int git__page_size(size_t *page_size)
+ {
+@@ -247,6 +261,10 @@
+ {
+ 	const char *ptr;
+ 	size_t remaining_len;
++	struct timespec hayward_t0;
++
++	hayward_profile_mmap_calls++;
++	clock_gettime(CLOCK_MONOTONIC, &hayward_t0);
+ 
+ 	GIT_MMAP_VALIDATE(out, len, prot, flags);
+ 
+@@ -285,6 +303,13 @@
+ 	}
+ 
+ 	out->len = len;
++	{
++		struct timespec hayward_t1;
++		clock_gettime(CLOCK_MONOTONIC, &hayward_t1);
++		hayward_profile_mmap_ns +=
++			(unsigned long long)(hayward_t1.tv_sec - hayward_t0.tv_sec) * 1000000000ULL +
++			(unsigned long long)(hayward_t1.tv_nsec - hayward_t0.tv_nsec);
++	}
+ 	return 0;
+ }
+ 

@@ -1,0 +1,36 @@
+--- a/src/util/zstream.c	2026-07-16 02:13:53.739724331 +0100
++++ b/src/util/zstream.c	2026-07-16 02:12:46.649994250 +0100
+@@ -8,9 +8,15 @@
+ #include "zstream.h"
+ 
+ #include <zlib.h>
++#include <time.h> /* hayward: clock_gettime for hayward_profile_inflate_ns */
+ 
+ #include "str.h"
+ 
++/* hayward: cumulative wall-clock time spent in inflate() (not deflate()),
++ * across every call for the life of this wasm instance -- read and reported
++ * by main.c's git-clone export. See patches/README.md. */
++extern unsigned long long hayward_profile_inflate_ns;
++
+ #define ZSTREAM_BUFFER_SIZE (1024 * 1024)
+ #define ZSTREAM_BUFFER_MIN_EXTRA 8
+ 
+@@ -119,9 +125,15 @@
+ 	out_queued = (size_t)zstream->z.avail_out;
+ 
+ 	/* compress next chunk */
+-	if (zstream->type == GIT_ZSTREAM_INFLATE)
++	if (zstream->type == GIT_ZSTREAM_INFLATE) {
++		struct timespec hayward_t0, hayward_t1;
++		clock_gettime(CLOCK_MONOTONIC, &hayward_t0);
+ 		zstream->zerr = inflate(&zstream->z, zstream->flush);
+-	else
++		clock_gettime(CLOCK_MONOTONIC, &hayward_t1);
++		hayward_profile_inflate_ns +=
++			(unsigned long long)(hayward_t1.tv_sec - hayward_t0.tv_sec) * 1000000000ULL +
++			(unsigned long long)(hayward_t1.tv_nsec - hayward_t0.tv_nsec);
++	} else
+ 		zstream->zerr = deflate(&zstream->z, zstream->flush);
+ 
+ 	if (zstream_seterr(zstream))

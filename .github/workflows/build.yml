@@ -1,0 +1,151 @@
+# Builds this tool's wasm component, uploads it as a workflow artifact, and — on a
+# v* tag — pushes it to this repo's own GHCR namespace as a single-layer OCI
+# artifact.
+#
+# It pushes bytes, it does not publish. Nothing can install this collection until a
+# version is recorded in the Hayward registry, which is manual today and moves to the
+# registry backend later. That split is what keeps this workflow credential-free:
+# GITHUB_TOKEN writes only this repo's packages, so no token here can reach the
+# catalogue.
+#
+# The WIT interface is committed at ./wit, pinned by sha256 digest in wkg.lock and
+# resolved from ghcr.io/hayward-ai/. Nothing is fetched at build time — update it
+# with `wkg fetch --config wasm-pkg.toml` and commit the diff.
+#
+# Unlike the other bundles, ./build.sh cross-compiles three C libraries (wolfSSL,
+# libssh2, libgit2) and needs a real toolchain, which the runner does not ship: a
+# wasi-sdk with wasm32-wasip2 + wasi-sockets support, cmake, and wit-bindgen's C
+# generator. The previous workflow assumed these were "pre-installed" and would have
+# failed on the first step; they're installed explicitly below.
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # build.sh requires >=22 for wasi-sockets; the p2 cmake toolchain file it looks for
+  # is at $WASI_SDK_PREFIX/share/cmake/wasi-sdk-p2.cmake.
+  WASI_SDK_VERSION: "25"
+  WIT_BINDGEN_VERSION: "0.59.0"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cmake
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmake ninja-build
+
+      - name: Install wasi-sdk
+        run: |
+          set -euo pipefail
+          MAJOR="${WASI_SDK_VERSION%%.*}"
+          URL="https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${MAJOR}/wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux.tar.gz"
+          curl -fsSL "$URL" -o /tmp/wasi-sdk.tar.gz
+          sudo mkdir -p /opt/wasi-sdk
+          sudo tar -xzf /tmp/wasi-sdk.tar.gz -C /opt/wasi-sdk --strip-components=1
+          echo "WASI_SDK_PREFIX=/opt/wasi-sdk" >> "$GITHUB_ENV"
+          test -f /opt/wasi-sdk/share/cmake/wasi-sdk-p2.cmake
+
+      - name: Install wit-bindgen
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wit-bindgen-cli@${{ env.WIT_BINDGEN_VERSION }}
+
+      - name: Build component
+        run: ./build.sh
+
+      # The component's own behaviour is tested here, against `hayward-mcp`
+      # serving this collection — the same wasmtime host the worker runs tools
+      # under in production, so a pass here is evidence about the real sandbox
+      # rather than a stand-in. See tests/ for what's covered.
+      #
+      # The binary is built from a sibling checkout of the hayward repo because
+      # it has no published release yet; when it does, this whole block becomes
+      # a download of that artifact. The cargo cache is what keeps it from
+      # dominating the job, since wasmtime is most of the build.
+      - name: Check out hayward (for hayward-mcp)
+        uses: actions/checkout@v4
+        with:
+          repository: hayward-ai/hayward
+          path: .hayward
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .hayward/apps/worker
+      - name: Build hayward-mcp
+        run: cargo build --manifest-path .hayward/apps/worker/Cargo.toml --bin hayward-mcp
+      - name: Test
+        env:
+          HAYWARD_MCP: ${{ github.workspace }}/.hayward/apps/worker/target/debug/hayward-mcp
+        run: python3 -m unittest discover -s tests -t tests -v
+
+      - name: Locate and check component
+        id: wasm
+        run: |
+          set -euo pipefail
+          WASM="$(ls dist/*.wasm | head -n1)"
+          [ -s "$WASM" ] || { echo "::error::no wasm component was produced"; exit 1; }
+          head -c4 "$WASM" | od -An -tx1 | grep -q '00 61 73 6d' || {
+            echo "::error::$WASM is not a wasm module/component"; exit 1; }
+          echo "path=$WASM" >> "$GITHUB_OUTPUT"
+          echo "$WASM is $(stat -c%s "$WASM") bytes, sha256:$(sha256sum "$WASM" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: git-wasm
+          path: ${{ steps.wasm.outputs.path }}
+          if-no-files-found: error
+
+      # --- publish the bytes, and only the bytes -------------------------------
+      # A pushed artifact is inert: nothing can install this collection until a
+      # version is recorded in the Hayward registry, and that half stays manual until
+      # the registry backend owns it. Which is why this step needs no cross-repo
+      # credential — GITHUB_TOKEN can only write packages belonging to this repo.
+      - uses: oras-project/setup-oras@v1
+        if: startsWith(github.ref, 'refs/tags/v')
+
+      - name: Push component to GHCR
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WASM: ${{ steps.wasm.outputs.path }}
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          PATH_="${{ github.repository_owner }}/hayward-tools/git"
+          REF="ghcr.io/$PATH_:$VERSION"
+
+          echo "$GHCR_TOKEN" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
+          # Single layer, so the layer digest IS sha256(wasm) — the same value the
+          # registry records as contentDigest and the worker pulls the blob by. Keep
+          # it single-layer or that identity breaks.
+          oras push "$REF" \
+            --artifact-type application/vnd.wasm.component.v1+wasm \
+            "$WASM:application/wasm"
+
+          DIGEST="sha256:$(sha256sum "$WASM" | cut -d' ' -f1)"
+          {
+            echo "### Pushed \`$REF\`"
+            echo
+            echo "Record it in the registry with:"
+            echo '```sh'
+            echo "node scripts/record.mjs --tool-json ../tools/git/tool.json \\"
+            echo "  --registry ghcr.io --path $PATH_ \\"
+            echo "  --version $VERSION --digest $DIGEST --reference $REF"
+            echo '```'
+            echo
+            echo "> The package must be **public** for the worker to pull it anonymously;"
+            echo "> GHCR packages from a private repo default to private."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,130 @@
+package hayward:tool@0.1.0;
+
+/// The import surface every tool component gets, regardless of what it
+/// exports. `include`s wasi:cli/imports (filesystem, sockets, clocks, random,
+/// environment) and wasi:http/imports (outgoing-handler) — everything a tool
+/// might need.
+///
+/// This world is deliberately *maximal*. It is not a statement of what your
+/// tool will be allowed to do at runtime: access is gated by the scopes an
+/// operator grants your collection, declared in your tool.json and validated
+/// by `tool-manifest.schema.json`. Importing an interface here costs nothing
+/// and grants nothing — a tool that never declares a filesystem scope still
+/// links against `wasi:filesystem` and simply gets refused at the host.
+/// Read this world for what you *may reach for*, and the manifest schema's
+/// `toolScopes` for what you must ask for.
+///
+/// `wasi:cli/environment` is the one import with no corresponding scope,
+/// deliberately: a tool never gets a window onto the worker's own env vars,
+/// so there is nothing to scope. All it ever reads back is the
+/// operator-supplied collection config your own tool.json declares, injected
+/// fresh per execution.
+///
+/// Also imports `hayward:otel/tracing` (see deps/otel.wit) and
+/// `hayward:kv/store` (see deps/kv.wit), which any tool may call into but
+/// none is required to. Neither is scope-gated either — both are internal
+/// plumbing the host already bounds, not reach into an external resource an
+/// operator needs to grant.
+world tool-imports {
+  import wasi:clocks/wall-clock@0.2.12;
+  import hayward:otel/types@0.1.0;
+  import hayward:otel/tracing@0.1.0;
+  import hayward:kv/store@0.1.0;
+  import wasi:cli/environment@0.2.12;
+  import wasi:cli/exit@0.2.12;
+  import wasi:io/error@0.2.12;
+  import wasi:io/poll@0.2.12;
+  import wasi:io/streams@0.2.12;
+  import wasi:cli/stdin@0.2.12;
+  import wasi:cli/stdout@0.2.12;
+  import wasi:cli/stderr@0.2.12;
+  import wasi:cli/terminal-input@0.2.12;
+  import wasi:cli/terminal-output@0.2.12;
+  import wasi:cli/terminal-stdin@0.2.12;
+  import wasi:cli/terminal-stdout@0.2.12;
+  import wasi:cli/terminal-stderr@0.2.12;
+  import wasi:clocks/monotonic-clock@0.2.12;
+  @unstable(feature = clocks-timezone)
+  import wasi:clocks/timezone@0.2.12;
+  import wasi:filesystem/types@0.2.12;
+  import wasi:filesystem/preopens@0.2.12;
+  import wasi:sockets/network@0.2.12;
+  import wasi:sockets/instance-network@0.2.12;
+  import wasi:sockets/udp@0.2.12;
+  import wasi:sockets/udp-create-socket@0.2.12;
+  import wasi:sockets/tcp@0.2.12;
+  import wasi:sockets/tcp-create-socket@0.2.12;
+  import wasi:sockets/ip-name-lookup@0.2.12;
+  import wasi:random/random@0.2.12;
+  import wasi:random/insecure@0.2.12;
+  import wasi:random/insecure-seed@0.2.12;
+  import wasi:http/types@0.2.12;
+  import wasi:http/outgoing-handler@0.2.12;
+}
+/// The canonical shape of a tool export, and a complete world for a component
+/// that only ever does one thing.
+///
+/// The args/result envelope is JSON strings, so there is no generic
+/// JSON-Schema-to-WIT-type codegen to contend with — the "typed" part is just
+/// this fixed contract, matching how LLM tool-calling already passes
+/// structured JSON in and expects structured JSON or text out. The shape of
+/// `call` is the shape of *every* tool export; a component exporting several
+/// named tools repeats this signature under different names.
+///
+/// Include this world directly if your component exports exactly one
+/// capability:
+///
+///     package acme:weather-tool@0.1.0;
+///     world tool { include hayward:tool/tool@0.1.0; }
+///
+/// If it exports several, include `tool-imports` instead and name them
+/// yourself — the worker resolves exports by name at instantiation time, so
+/// any name is dispatchable and nothing here needs to know about it:
+///
+///     package acme:jira-tool@0.1.0;
+///     world jira {
+///         include hayward:tool/tool-imports@0.1.0;
+///         export issue-list: func(args: string) -> result<string, string>;
+///         export issue-create: func(args: string) -> result<string, string>;
+///     }
+///
+/// See the README on choosing how many exports to split a bundle into — it is
+/// a permission decision, not a stylistic one.
+world tool {
+  import wasi:clocks/wall-clock@0.2.12;
+  import hayward:otel/types@0.1.0;
+  import hayward:otel/tracing@0.1.0;
+  import hayward:kv/store@0.1.0;
+  import wasi:cli/environment@0.2.12;
+  import wasi:cli/exit@0.2.12;
+  import wasi:io/error@0.2.12;
+  import wasi:io/poll@0.2.12;
+  import wasi:io/streams@0.2.12;
+  import wasi:cli/stdin@0.2.12;
+  import wasi:cli/stdout@0.2.12;
+  import wasi:cli/stderr@0.2.12;
+  import wasi:cli/terminal-input@0.2.12;
+  import wasi:cli/terminal-output@0.2.12;
+  import wasi:cli/terminal-stdin@0.2.12;
+  import wasi:cli/terminal-stdout@0.2.12;
+  import wasi:cli/terminal-stderr@0.2.12;
+  import wasi:clocks/monotonic-clock@0.2.12;
+  @unstable(feature = clocks-timezone)
+  import wasi:clocks/timezone@0.2.12;
+  import wasi:filesystem/types@0.2.12;
+  import wasi:filesystem/preopens@0.2.12;
+  import wasi:sockets/network@0.2.12;
+  import wasi:sockets/instance-network@0.2.12;
+  import wasi:sockets/udp@0.2.12;
+  import wasi:sockets/udp-create-socket@0.2.12;
+  import wasi:sockets/tcp@0.2.12;
+  import wasi:sockets/tcp-create-socket@0.2.12;
+  import wasi:sockets/ip-name-lookup@0.2.12;
+  import wasi:random/random@0.2.12;
+  import wasi:random/insecure@0.2.12;
+  import wasi:random/insecure-seed@0.2.12;
+  import wasi:http/types@0.2.12;
+  import wasi:http/outgoing-handler@0.2.12;
+
+  export call: func(args: string) -> result<string, string>;
+}

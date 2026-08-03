@@ -1,0 +1,23 @@
+--- a/src/libgit2/mwindow.c	2026-07-16 03:56:23.816766409 +0100
++++ b/src/libgit2/mwindow.c	2026-07-16 03:56:05.714303255 +0100
+@@ -13,6 +13,11 @@
+ #include "runtime.h"
+ #include "pack.h"
+ 
++/* hayward: how many times git_indexer_append's per-call window invalidation
++ * (see indexer.c) actually ran, to correlate against hayward_profile_mmap_calls
++ * in posix.c -- see patches/README.md. */
++extern unsigned long long hayward_profile_mwindow_free_calls;
++
+ #define DEFAULT_WINDOW_SIZE \
+ 	(sizeof(void*) >= 8 \
+ 		? 1 * 1024 * 1024 * 1024 \
+@@ -169,6 +174,8 @@
+ {
+ 	int error;
+ 
++	hayward_profile_mwindow_free_calls++;
++
+ 	if (git_mutex_lock(&git_mwindow__mutex)) {
+ 		git_error_set(GIT_ERROR_THREAD, "unable to lock mwindow mutex");
+ 		return -1;

@@ -1,0 +1,20 @@
+diff --git a/src/libssh2_priv.h b/src/libssh2_priv.h
+index 9b8866d..4e40715 100644
+--- a/src/libssh2_priv.h
++++ b/src/libssh2_priv.h
+@@ -957,7 +957,14 @@ struct _LIBSSH2_SESSION
+ #define LIBSSH2_STATE_KEX_ACTIVE        0x00000010
+ 
+ /* session.flag helpers */
+-#ifdef MSG_NOSIGNAL
++/* wasi-libc declares MSG_NOSIGNAL (for header/API portability) but its
++ * recv()/send() shim doesn't actually implement it under wasm32-wasip2 --
++ * passing it makes every call fail immediately with ENOTSUP, which
++ * banner_receive's single-byte recv loop surfaces as an instant, deterministic
++ * "Failed getting banner" on the very first call (see spike diagnostics: one
++ * recv() logged, errno=58=ENOTSUP, no EAGAIN ever observed). WASI has no
++ * signal delivery at all, so "don't raise SIGPIPE" is moot anyway. */
++#if defined(MSG_NOSIGNAL) && !defined(__wasi__)
+ #define LIBSSH2_SOCKET_SEND_FLAGS(session) \
+     (((session)->flag.sigpipe) ? 0 : MSG_NOSIGNAL)
+ #define LIBSSH2_SOCKET_RECV_FLAGS(session) \

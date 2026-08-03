@@ -1,0 +1,44 @@
+--- a/src/openssl.c	2026-07-16 02:13:50.790129339 +0100
++++ b/src/openssl.c	2026-07-16 02:12:25.897784563 +0100
+@@ -43,6 +43,7 @@
+ 
+ #include <stdlib.h>
+ #include <assert.h>
++#include <time.h> /* hayward: clock_gettime for hayward_profile_decrypt_ns */
+ 
+ int _libssh2_hmac_ctx_init(libssh2_hmac_ctx *ctx)
+ {
+@@ -1019,12 +1020,19 @@
+ #define EVP_MAX_BLOCK_LENGTH 32
+ #endif
+ 
++/* hayward: cumulative wall-clock time spent in this function, across every
++ * SSH packet en/decrypted for the life of this wasm instance -- read and
++ * reported by main.c's git-clone export. See patches/README.md. */
++extern unsigned long long hayward_profile_decrypt_ns;
++
+ int
+ _libssh2_cipher_crypt(_libssh2_cipher_ctx * ctx,
+                       _libssh2_cipher_type(algo),
+                       int encrypt, unsigned char *block, size_t blocksize,
+                       int firstlast)
+ {
++    struct timespec hayward_t0;
++    clock_gettime(CLOCK_MONOTONIC, &hayward_t0);
+     unsigned char buf[EVP_MAX_BLOCK_LENGTH];
+     int ret = 1;
+     int rc = 1;
+@@ -1134,6 +1142,13 @@
+ 
+     /* TODO: the return code should distinguish between decryption errors and
+        invalid MACs */
++    {
++        struct timespec hayward_t1;
++        clock_gettime(CLOCK_MONOTONIC, &hayward_t1);
++        hayward_profile_decrypt_ns +=
++            (unsigned long long)(hayward_t1.tv_sec - hayward_t0.tv_sec) * 1000000000ULL +
++            (unsigned long long)(hayward_t1.tv_nsec - hayward_t0.tv_nsec);
++    }
+     return rc;
+ }
+ 

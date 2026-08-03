@@ -1,0 +1,63 @@
+--- a/src/libgit2/transports/smart_protocol.c	2026-07-16 03:24:05.164164617 +0100
++++ b/src/libgit2/transports/smart_protocol.c	2026-07-16 03:23:48.855751272 +0100
+@@ -17,6 +17,32 @@
+ #include "pack-objects.h"
+ #include "remote.h"
+ #include "util.h"
++#include <time.h> /* hayward: clock_gettime for hayward_profile_{recv,append,commit}_ns */
++
++/* hayward: cumulative wall-clock time across the three broad stages of
++ * git_smart__download_pack's main loop -- waiting on the network for the
++ * next packet (recv_pkt), feeding received bytes to the indexer as they
++ * arrive (writepack->append), and the final pack-finalization pass after
++ * every byte is in (writepack->commit, where thin-pack delta fixups and the
++ * .idx write happen). Read and reported by main.c's git-clone export. Added
++ * after deeper per-primitive instrumentation (decrypt/inflate/hash, see
++ * patches 010/011/012/013) turned out to account for <1% of a >99%-CPU-bound
++ * transfer -- this answers the broader "which stage" question instead of
++ * continuing to guess at which specific algorithm inside one stage is hot.
++ * See patches/README.md. */
++extern unsigned long long hayward_profile_recv_ns;
++extern unsigned long long hayward_profile_append_ns;
++extern unsigned long long hayward_profile_commit_ns;
++
++#define HAYWARD_TIME(counter, stmt) \
++	do { \
++		struct timespec hayward_t0, hayward_t1; \
++		clock_gettime(CLOCK_MONOTONIC, &hayward_t0); \
++		stmt; \
++		clock_gettime(CLOCK_MONOTONIC, &hayward_t1); \
++		(counter) += (unsigned long long)(hayward_t1.tv_sec - hayward_t0.tv_sec) * 1000000000ULL + \
++			(unsigned long long)(hayward_t1.tv_nsec - hayward_t0.tv_nsec); \
++	} while (0)
+ #include "revwalk.h"
+ 
+ #define NETWORK_XFER_THRESHOLD (100*1024)
+@@ -728,7 +754,8 @@
+ 			goto done;
+ 		}
+ 
+-		if ((error = recv_pkt(&pkt, NULL, t)) >= 0) {
++		HAYWARD_TIME(hayward_profile_recv_ns, error = recv_pkt(&pkt, NULL, t));
++		if (error >= 0) {
+ 			/* Check cancellation after network call */
+ 			if (t->cancelled.val) {
+ 				git_error_clear();
+@@ -749,7 +776,7 @@
+ 				git_pkt_data *p = (git_pkt_data *) pkt;
+ 
+ 				if (p->len)
+-					error = writepack->append(writepack, p->data, p->len, stats);
++					HAYWARD_TIME(hayward_profile_append_ns, error = writepack->append(writepack, p->data, p->len, stats));
+ 			} else if (pkt->type == GIT_PKT_FLUSH) {
+ 				/* A flush indicates the end of the packfile */
+ 				git__free(pkt);
+@@ -779,7 +806,7 @@
+ 			goto done;
+ 	}
+ 
+-	error = writepack->commit(writepack, stats);
++	HAYWARD_TIME(hayward_profile_commit_ns, error = writepack->commit(writepack, stats));
+ 
+ done:
+ 	if (writepack)

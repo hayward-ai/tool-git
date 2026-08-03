@@ -1,0 +1,40 @@
+package hayward:git-tool@0.1.0;
+
+/// Git access for a software-engineer agent, backed by libgit2 + libssh2 +
+/// wolfSSL cross-compiled for wasm32-wasip2 — see build.sh and
+/// patches/README.md for what that takes.
+///
+/// `git-clone`/`git-push` support two transports, chosen by the remote URL's
+/// scheme rather than by any argument or mode flag. SSH remotes go over raw
+/// `wasi:sockets` (port 22) through libssh2. HTTP(S) remotes go over
+/// `wasi:http/outgoing-handler` through a custom libgit2 smart subtransport
+/// (src/http_transport.c), so the host terminates TLS and libgit2 itself is
+/// still built with USE_HTTPS=OFF — no TLS stack or CA bundle is compiled into
+/// the component. docs/git-http-transport.md has the why.
+///
+/// That split is also why this bundle declares both a `sockets` and an
+/// `http-client` scope where most tools need one: they are separately
+/// grantable, so an operator can permit one transport without the other, and
+/// only `http-client` can express a domain-suffix host pattern (raw sockets
+/// see a resolved address, never a hostname).
+///
+/// Repo/credential config is deliberately never an argument here — it lives in
+/// this collection's `configSchema` and is injected per execution.
+///
+/// `git-branch` (list) and `git-checkout` (create/switch) are split because
+/// permission is granted per tool: reading which branches exist and moving the
+/// working tree onto a different one are separately grantable acts, not one
+/// export with a mode argument.
+world git {
+    include hayward:tool/tool-imports@0.1.0;
+
+    export git-clone: func(args: string) -> result<string, string>;
+    export git-status: func(args: string) -> result<string, string>;
+    export git-add: func(args: string) -> result<string, string>;
+    export git-commit: func(args: string) -> result<string, string>;
+    export git-push: func(args: string) -> result<string, string>;
+    export git-log: func(args: string) -> result<string, string>;
+    export git-diff: func(args: string) -> result<string, string>;
+    export git-branch: func(args: string) -> result<string, string>;
+    export git-checkout: func(args: string) -> result<string, string>;
+}

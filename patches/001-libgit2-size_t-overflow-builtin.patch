@@ -1,0 +1,25 @@
+diff --git a/src/util/integer.h b/src/util/integer.h
+index a9e416c..e2aaeb2 100644
+--- a/src/util/integer.h
++++ b/src/util/integer.h
+@@ -53,7 +53,19 @@ GIT_INLINE(int) git__is_int(int64_t p)
+ #if (__has_builtin(__builtin_add_overflow) || \
+      (defined(__GNUC__) && (__GNUC__ >= 5)))
+ 
+-# if (SIZE_MAX == UINT_MAX)
++# if defined(__wasi__)
++/* wasi-sdk's size_t is `unsigned long`, but UINT_MAX == ULONG_MAX on this
++ * (32-bit-long) target, so the generic (SIZE_MAX == UINT_MAX) check below
++ * matches first and picks __builtin_umul_overflow, whose output parameter
++ * type is strictly `unsigned int *` -- a hard type mismatch against the
++ * `size_t *` (aka `unsigned long *`) callers actually pass. Checked ahead
++ * of the generic chain so the *l (unsigned long) builtin variants, matching
++ * size_t's real typedef here, get selected instead. */
++#  define git__add_sizet_overflow(out, one, two) \
++     __builtin_uaddl_overflow(one, two, out)
++#  define git__multiply_sizet_overflow(out, one, two) \
++     __builtin_umull_overflow(one, two, out)
++# elif (SIZE_MAX == UINT_MAX)
+ #  define git__add_sizet_overflow(out, one, two) \
+      __builtin_uadd_overflow(one, two, out)
+ #  define git__multiply_sizet_overflow(out, one, two) \
